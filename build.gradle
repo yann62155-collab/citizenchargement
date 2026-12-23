@@ -1,0 +1,24 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.80'
+}
+
+version = '1.0.0'
+group = 'fr.citizen.chargement'
+base { archivesName = 'citizenchargement' }
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+neoForge {
+    // Version imposée pour le serveur Citizen : ne pas changer.
+    version = '21.1.215'
+}
+
+jar {
+    manifest {
+        attributes('Automatic-Module-Name': 'fr.citizen.chargement',
+                   'Implementation-Version': project.version)
+    }
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }

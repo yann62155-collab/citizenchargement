@@ -1,0 +1,68 @@
+name: Compilation Citizen Chargement
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Outils
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ffmpeg xvfb libgl1-mesa-dri libglx-mesa0 libopenal1
+
+      - name: Préparer la vidéo
+        run: outils/preparer_video.sh
+
+      - name: Compiler le mod
+        run: gradle :build --no-daemon
+
+      - name: Essai en jeu
+        run: |
+          mkdir -p essai/run/mods captures
+          cp build/libs/citizenchargement-*.jar essai/run/mods/
+          printf 'onboardAccessibility:false\nsoundCategory_master:0.0\n' > essai/run/options.txt
+          gradle :essai:prepareClientRun :essai:classes --no-daemon -q
+          export LIBGL_ALWAYS_SOFTWARE=1 DISPLAY=:99
+          Xvfb :99 -screen 0 1280x720x24 &
+          sleep 2
+          ffmpeg -v error -f x11grab -framerate 4 -video_size 1280x720 -i :99 -t 280 captures/%04d.jpg &
+          timeout 5m gradle :essai:runClient --no-daemon > client.log 2>&1 || true
+          log=essai/run/logs/latest.log
+          grep -n "Citizen Chargement\|ImmediateWindowProvider\|BARF" $log || true
+          grep -q "de chargement pr" $log
+          ! grep -q "BARF\|origine conserv" $log
+          grep -q "Sound engine started\|OpenAL initialized\|Created: .*textures/atlas" $log
+          grep -q 'earlyWindowProvider = "fmlearlywindow"' essai/run/config/fml.toml
+
+      - name: Captures de l'essai
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: essai
+          path: |
+            captures/
+            client.log
+            essai/run/logs/latest.log
+
+      - name: Publier la Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Citizen Chargement - build ${{ github.run_number }}
+          files: build/libs/citizenchargement-*.jar

@@ -1,0 +1,6 @@
+.gradle/
+build/
+run/
+src/main/resources/citizenchargement/video.mjpeg
+src/main/resources/citizenchargement/video.properties
+src/main/resources/citizenchargement/son.ogg

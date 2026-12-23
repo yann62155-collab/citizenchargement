@@ -1,0 +1,17 @@
+// Client vide pour l'essai en jeu : le mod est chargé depuis run/mods, comme chez un joueur.
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev'
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+neoForge {
+    version = '21.1.215'
+    runs {
+        client {
+            client()
+            gameDirectory = file('run')
+        }
+    }
+}
