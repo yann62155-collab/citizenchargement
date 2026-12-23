@@ -46,9 +46,17 @@ jobs:
           log=essai/run/logs/latest.log
           grep -n "Citizen Chargement\|ImmediateWindowProvider\|BARF" $log || true
           grep -q "de chargement pr" $log
-          ! grep -q "BARF\|origine conserv" $log
+          if grep "BARF\|origine conserv\|Image de chargement ignor" $log; then exit 1; fi
           grep -q "Sound engine started\|OpenAL initialized\|Created: .*textures/atlas" $log
           grep -q 'earlyWindowProvider = "fmlearlywindow"' essai/run/config/fml.toml
+
+      - name: Planche de l'essai
+        if: always()
+        run: |
+          grep -nE "ERROR|FATAL|Backend library|Sound engine|GL info|Reloading ResourceManager" essai/run/logs/latest.log | cut -c1-220 | head -20
+          ls captures | wc -l
+          ffmpeg -v error -pattern_type glob -i 'captures/*.jpg' -vf "select='not(mod(n,14))',scale=320:-1,tile=5x5" -frames:v 1 -q:v 9 planche.jpg
+          echo "PLANCHE-DEBUT"; base64 -w 3000 planche.jpg; echo "PLANCHE-FIN"
 
       - name: Captures de l'essai
         if: always()
@@ -61,6 +69,7 @@ jobs:
             essai/run/logs/latest.log
 
       - name: Publier la Release
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
