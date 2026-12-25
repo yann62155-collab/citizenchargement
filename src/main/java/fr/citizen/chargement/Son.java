@@ -2,12 +2,9 @@ package fr.citizen.chargement;
 
 import java.nio.ByteBuffer;
 import java.nio.ShortBuffer;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.SourceDataLine;
-import net.neoforged.fml.loading.FMLPaths;
 import org.lwjgl.stb.STBVorbis;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.system.libc.LibCStdlib;
@@ -20,15 +17,15 @@ final class Son implements AutoCloseable {
     private static final int BLOC = 1024;
     private static final float FONDU_SECONDES = 1.2f;
 
-    private final float volume;
+    private final Volume volume;
     private volatile boolean arret;
 
-    Son(float volume) {
-        this.volume = volume * volumeJoueur();
+    Son(Volume volume) {
+        this.volume = volume;
     }
 
     void demarrer() {
-        if (volume <= 0.001f || Fichiers.class.getResource("/citizenchargement/son.ogg") == null) return;
+        if (Fichiers.class.getResource("/citizenchargement/son.ogg") == null) return;
         Thread fil = new Thread(this::jouer, "Citizen Chargement - son");
         fil.setDaemon(true);
         fil.start();
@@ -69,18 +66,21 @@ final class Son implements AutoCloseable {
     private void lire(ShortBuffer pcm, int canaux, int frequence) throws Exception {
         AudioFormat format = new AudioFormat(frequence, 16, canaux, true, false);
         try (SourceDataLine ligne = AudioSystem.getSourceDataLine(format)) {
-            ligne.open(format, frequence / 5 * canaux * 2);
+            ligne.open(format, frequence / 8 * canaux * 2);
             ligne.start();
             int total = pcm.limit() / canaux;
             byte[] bloc = new byte[BLOC * canaux * 2];
             float gain = 0f;
+            float niveau = volume.valeur();
             float pas = 1f / (frequence * FONDU_SECONDES);
             int trame = 0;
             while (total > 0) {
+                float voulu = volume.valeur();
                 for (int i = 0, o = 0; i < BLOC; i++) {
+                    niveau += (voulu - niveau) * 0.002f;
                     gain = arret ? Math.max(0f, gain - pas) : Math.min(1f, gain + pas);
                     for (int k = 0; k < canaux; k++) {
-                        int v = (int) (pcm.get(trame * canaux + k) * gain * volume);
+                        int v = (int) (pcm.get(trame * canaux + k) * gain * niveau);
                         bloc[o++] = (byte) v;
                         bloc[o++] = (byte) (v >> 8);
                     }
@@ -91,21 +91,6 @@ final class Son implements AutoCloseable {
             }
             ligne.drain();
         }
-    }
-
-    /** Volume principal choisi par le joueur dans ses options. */
-    private static float volumeJoueur() {
-        Path options = FMLPaths.GAMEDIR.get().resolve("options.txt");
-        try {
-            for (String ligne : Files.readAllLines(options)) {
-                if (ligne.startsWith("soundCategory_master:")) {
-                    return Math.clamp(Float.parseFloat(ligne.substring(ligne.indexOf(':') + 1)), 0f, 1f);
-                }
-            }
-        } catch (Exception ignore) {
-            // premier lancement : pas encore d'options
-        }
-        return 1f;
     }
 
     @Override

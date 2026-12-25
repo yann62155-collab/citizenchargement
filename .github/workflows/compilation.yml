@@ -24,7 +24,7 @@ jobs:
       - name: Outils
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q ffmpeg xvfb libgl1-mesa-dri libglx-mesa0 libopenal1
+          sudo apt-get install -y -q ffmpeg xvfb xdotool libgl1-mesa-dri libglx-mesa0 libopenal1
 
       - name: Préparer la vidéo
         run: outils/preparer_video.sh
@@ -42,10 +42,14 @@ jobs:
           Xvfb :99 -screen 0 1280x720x24 &
           sleep 2
           ffmpeg -v error -f x11grab -framerate 4 -video_size 1280x720 -i :99 -t 280 captures/%04d.jpg &
+          bash outils/essai_volume.sh essai/run > volume.log 2>&1 &
           timeout 5m gradle :essai:runClient --no-daemon > client.log 2>&1 || true
           log=essai/run/logs/latest.log
           grep -n "Citizen Chargement\|ImmediateWindowProvider\|BARF" $log || true
           grep -q "de chargement pr" $log
+          cat volume.log
+          grep -q "OK pendant le chargement des mods" volume.log
+          grep -q "OK pendant le chargement de Minecraft" volume.log
           if grep "BARF\|origine conserv\|Image de chargement ignor" $log; then exit 1; fi
           grep -q "Sound engine started\|OpenAL initialized\|Created: .*textures/atlas" $log
           grep -q 'earlyWindowProvider = "fmlearlywindow"' essai/run/config/fml.toml

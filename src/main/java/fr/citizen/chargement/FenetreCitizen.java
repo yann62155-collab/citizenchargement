@@ -3,9 +3,11 @@ package fr.citizen.chargement;
 import static org.lwjgl.glfw.GLFW.*;
 import static org.lwjgl.opengl.GL32C.*;
 
+import java.io.IOException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
@@ -20,6 +22,7 @@ import net.neoforged.fml.earlydisplay.DisplayWindow;
 import net.neoforged.fml.earlydisplay.EarlyFramebuffer;
 import net.neoforged.fml.earlydisplay.RenderElement;
 import net.neoforged.fml.loading.FMLConfig;
+import org.lwjgl.system.Callback;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,6 +40,11 @@ public final class FenetreCitizen extends DisplayWindow {
     private Interne interne;
     private long fenetre;
     private Method ecranDeChargement;
+    private Properties reglages;
+    private Volume volume;
+    private double sourisX;
+    private double sourisY;
+    private boolean sourisAppuyee;
 
     @Override
     public String name() {
@@ -57,7 +65,11 @@ public final class FenetreCitizen extends DisplayWindow {
             interne = new Interne(this);
             fenetre = interne.<Long>lire("window");
             glfwSetWindowTitle(fenetre, "Citizen");
-        } catch (ReflectiveOperationException | RuntimeException e) {
+            reglages = Fichiers.proprietes("reglages.properties");
+            volume = new Volume(reglages);
+            glfwSetCursorPosCallback(fenetre, this::sourisDeplacee);
+            glfwSetMouseButtonCallback(fenetre, this::sourisCliquee);
+        } catch (ReflectiveOperationException | IOException | RuntimeException e) {
             interne = null;
             LOG.error("Fenêtre NeoForge inattendue, écran d'origine conservé", e);
         }
@@ -94,7 +106,7 @@ public final class FenetreCitizen extends DisplayWindow {
     private void installer(ScheduledExecutorService fil) {
         glfwMakeContextCurrent(fenetre);
         try {
-            Decor nouveau = new Decor();
+            Decor nouveau = new Decor(reglages, volume);
             interne.ecrire("colourScheme", ColourScheme.BLACK);
             ajusterSurface(interne.<Integer>lire("fbWidth"), interne.<Integer>lire("fbHeight"));
             interne.ecrire("elements", new Scene(nouveau));
@@ -158,12 +170,66 @@ public final class FenetreCitizen extends DisplayWindow {
         synchronized (verrou) {
             remiseAuJeu = true;
         }
-        return super.setupMinecraftWindow(l, h, titre, ecran);
+        long resultat = super.setupMinecraftWindow(l, h, titre, ecran);
+        if (volume != null) {
+            // Minecraft installe ses propres écouteurs : la souris est ensuite lue à chaque image.
+            liberer(glfwSetCursorPosCallback(fenetre, null));
+            liberer(glfwSetMouseButtonCallback(fenetre, null));
+            glfwSetInputMode(fenetre, GLFW_STICKY_MOUSE_BUTTONS, GLFW_TRUE);
+        }
+        return resultat;
+    }
+
+    private static void liberer(Callback ecouteur) {
+        if (ecouteur != null) ecouteur.free();
+    }
+
+    private void sourisDeplacee(long f, double x, double y) {
+        sourisX = x;
+        sourisY = y;
+        transmettreSouris();
+    }
+
+    private void sourisCliquee(long f, int bouton, int action, int touches) {
+        if (bouton != GLFW_MOUSE_BUTTON_LEFT) return;
+        sourisAppuyee = action != GLFW_RELEASE;
+        transmettreSouris();
+    }
+
+    private void lireSouris() {
+        double[] x = new double[1];
+        double[] y = new double[1];
+        glfwGetCursorPos(fenetre, x, y);
+        sourisX = x[0];
+        sourisY = y[0];
+        sourisAppuyee = glfwGetMouseButton(fenetre, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+        transmettreSouris();
+    }
+
+    /** Convertit la position en pixels d'image : les deux diffèrent sur un écran à forte densité. */
+    private void transmettreSouris() {
+        if (decor == null) return;
+        int[] l = new int[1];
+        int[] h = new int[1];
+        int[] imageL = new int[1];
+        int[] imageH = new int[1];
+        glfwGetWindowSize(fenetre, l, h);
+        glfwGetFramebufferSize(fenetre, imageL, imageH);
+        if (l[0] <= 0 || h[0] <= 0) return;
+        volume.souris((float) (sourisX * imageL[0] / l[0]), (float) (sourisY * imageH[0] / h[0]),
+                sourisAppuyee, imageL[0], imageH[0]);
+    }
+
+    @Override
+    public void periodicTick() {
+        super.periodicTick();
+        if (remiseAuJeu && decor != null) lireSouris();
     }
 
     @Override
     public void render(int alpha) {
         if (decor != null) {
+            lireSouris();
             int[] l = new int[1];
             int[] h = new int[1];
             glfwGetFramebufferSize(fenetre, l, h);
@@ -207,7 +273,11 @@ public final class FenetreCitizen extends DisplayWindow {
         super.close();
         Decor d = decor;
         decor = null;
-        if (d != null) d.fermer();
+        if (d != null) {
+            glfwSetInputMode(fenetre, GLFW_STICKY_MOUSE_BUTTONS, GLFW_FALSE);
+            volume.terminer();
+            d.fermer();
+        }
     }
 
     /** NeoForge parcourt cette liste à chaque image : on y dessine la vidéo à la place de ses éléments. */
